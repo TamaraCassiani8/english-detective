@@ -7,8 +7,8 @@ const ROLE = {s:"soggetto", v:"verbo", a:"articolo", p:"possessivo", o:"parola"}
 const groupsOf = c => [...new Set([].concat(c.it,c.es,c.en).filter(p=>p.g).map(p=>p.g))];
 
 // The app is built from the topic files: all cards (in the order given by n) and all games.
-const CARDS = TOPICS.flatMap(t => t.cards).sort((a, b) => a.n - b.n);
-const MODES = Object.assign({}, ...TOPICS.map(t => t.modes));
+const CARDS = TOPICS.flatMap(t => t.cards.map(c => ({...c, t:t.id}))).sort((a, b) => a.n - b.n);
+const MODES = Object.assign({}, ...TOPICS.map(t => Object.fromEntries(Object.entries(t.modes).map(([k, m]) => [k, {...m, t:t.id}]))));
 
 /* ---------- Storage (stays on this device) ---------- */
 const store = {
@@ -23,15 +23,30 @@ const store = {
 store.load();
 
 /* ---------- State ---------- */
-const S = {view:"learn", card:0, sel:null, found:{}, hint:{}, tapped:{}, sess:null, askReset:false, sendText:null, sendNote:""};
+const S = {view:"learn", topic:null, card:0, sel:null, found:{}, hint:{}, tapped:{}, sess:null, askReset:false, sendText:null, sendNote:""};
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const shuffle = a => { a = a.slice(); for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; };
 
+/* ---------- Topic picker ---------- */
+// Indexes (in CARDS) of the cards of the chosen topic.
+const cardsIn = () => CARDS.map((c, i) => i).filter(i => CARDS[i].t === S.topic);
+
+// The topic chooser is a bar of its own above the tabs: it decides what the tabs below show.
+function renderTopics(){
+  const el = document.getElementById("topics");
+  el.style.display = S.view === "adult" && S.topic ? "none" : "";
+  // A drop-down scales to any number of topics: it shows only the chosen one until it is opened.
+  el.innerHTML = `<label class="tlabel" for="topicSel">Argomento</label><select id="topicSel">` +
+    `<option value="" ${S.topic?"":"selected"}>Scegli un argomento…</option>` +
+    TOPICS.map(tp => `<option value="${tp.id}" ${S.topic===tp.id?"selected":""}>${tp.title}</option>`).join("") + `</select>`;
+}
+
 /* ---------- Views ---------- */
 function renderNav(){
   const t = [["learn","🔍 Confronta"],["basi","📘 Basi"],["play","🎮 Gioca"],["adult","📊 Risultati"]];
-  document.getElementById("nav").innerHTML = t.map(([k,l]) =>
+  // No topic chosen yet: only the start screen is shown, without tabs.
+  document.getElementById("nav").innerHTML = !S.topic ? "" : t.map(([k,l]) =>
     `<button data-act="tab" data-v="${k}" class="${S.view===k?"on":""}">${l}</button>`).join("");
 }
 
@@ -86,11 +101,11 @@ function learnHTML(){
       ${counter}
       <div class="why ${none?"none":""}">${why}</div>
       <div class="btns">
-        <button class="btn ghost" data-act="prev" ${S.card===0?"disabled":""}>← Indietro</button>
+        <button class="btn ghost" data-act="prev" ${cardsIn().indexOf(S.card)===0?"disabled":""}>← Indietro</button>
         <button class="btn ghost small" data-act="hint" style="align-self:center">💡 Aiuto</button>
-        <button class="btn" data-act="next" ${S.card===CARDS.length-1?"disabled":""}>Avanti →</button>
+        <button class="btn" data-act="next" ${cardsIn().indexOf(S.card)===cardsIn().length-1?"disabled":""}>Avanti →</button>
       </div>
-      <div class="muted" style="text-align:center;margin-top:8px">Carta ${S.card+1} di ${CARDS.length}</div>
+      <div class="muted" style="text-align:center;margin-top:8px">Carta ${cardsIn().indexOf(S.card)+1} di ${cardsIn().length}</div>
     </div>`;
 }
 
@@ -108,7 +123,7 @@ function theoryTable(t){
 }
 
 function basiHTML(){
-  return TOPICS.map((tp, i) => `
+  return TOPICS.filter(tp => tp.id === S.topic).map((tp, i) => `
     <details ${i === 0 ? "open" : ""}>
       <summary>${tp.title}</summary>
       ${tp.theory.rules.map(r => ruleBox(...r)).join("")}
@@ -123,7 +138,7 @@ function playHTML(){
     return `
       <div class="stars">⭐ Stelle: ${store.d.stars}</div>
       <div class="menu">` +
-      Object.entries(MODES).map(([k,m]) =>
+      Object.entries(MODES).filter(([k,m]) => m.t === S.topic).map(([k,m]) =>
         `<button class="mode" data-act="mode" data-k="${k}"><span class="e">${m.emoji}</span><b>${m.title}</b><span>${m.sub}</span></button>`).join("") +
       `</div>`;
   }
@@ -199,8 +214,10 @@ function resultsHTML(){
 }
 
 function render(){
+  renderTopics();
   renderNav();
   const el = document.getElementById("app");
+  if(!S.topic){ el.innerHTML = `<div class="start"><div class="big-emoji">🔍</div><p>Scegli un argomento qui sopra per cominciare.</p></div>`; return; }
   el.innerHTML = S.view==="learn" ? learnHTML() : S.view==="basi" ? basiHTML() : S.view==="play" ? playHTML() : resultsHTML();
 }
 
@@ -317,6 +334,12 @@ function copyResults(){
 }
 
 /* ---------- Events ---------- */
+document.addEventListener("change", e => {
+  if(e.target.id !== "topicSel") return;
+  S.topic = e.target.value || null; S.card = S.topic ? cardsIn()[0] : 0; S.sel = null; S.sess = null;
+  render();
+});
+
 document.addEventListener("click", e => {
   const t = e.target.closest("[data-act]");
   if(!t) return;
@@ -324,8 +347,8 @@ document.addEventListener("click", e => {
   if(a==="tab"){ S.view = t.dataset.v; S.sel = null; S.askReset = false; S.sendText = null; }
   else if(a==="part"){ tapPart(t.dataset.l, +t.dataset.i); }
   else if(a==="hint"){ S.hint[S.card] = true; }
-  else if(a==="prev"){ S.card--; S.sel = null; }
-  else if(a==="next"){ S.card++; S.sel = null; }
+  else if(a==="prev"){ const L = cardsIn(); S.card = L[L.indexOf(S.card)-1]; S.sel = null; }
+  else if(a==="next"){ const L = cardsIn(); S.card = L[L.indexOf(S.card)+1]; S.sel = null; }
   else if(a==="mode"){ startMode(t.dataset.k); return; }
   else if(a==="goplay"){ S.view = "play"; startMode(t.dataset.k); return; }
   else if(a==="menu"){ S.sess = null; }
