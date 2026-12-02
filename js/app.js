@@ -35,7 +35,12 @@ const cardsIn = () => CARDS.map((c, i) => i).filter(i => CARDS[i].t === S.topic)
 // The topic chooser is a bar of its own above the tabs: it decides what the tabs below show.
 function renderTopics(){
   const el = document.getElementById("topics");
-  el.style.display = S.view === "adult" && S.topic ? "none" : "";
+  el.className = S.view === "adult" ? "res" : "";
+  if(S.view === "adult"){
+    // The results cover every topic, so the topic drop-down gives way to a plain "back" bar.
+    el.innerHTML = `<div class="tlabel">Risultati</div><div class="rbar"><b>Tutti gli argomenti</b><button data-act="results">← Indietro</button></div>`;
+    return;
+  }
   // A drop-down scales to any number of topics: it shows only the chosen one until it is opened.
   el.innerHTML = `<label class="tlabel" for="topicSel">Argomento</label><select id="topicSel">` +
     `<option value="" ${S.topic?"":"selected"}>Scegli un argomento…</option>` +
@@ -44,9 +49,9 @@ function renderTopics(){
 
 /* ---------- Views ---------- */
 function renderNav(){
-  const t = [["learn","🔍 Confronta"],["basi","📘 Basi"],["play","🎮 Gioca"],["adult","📊 Risultati"]];
-  // No topic chosen yet: only the start screen is shown, without tabs.
-  document.getElementById("nav").innerHTML = !S.topic ? "" : t.map(([k,l]) =>
+  const t = [["learn","🔍 Confronta"],["basi","📘 Basi"],["play","🎮 Gioca"]];
+  // Tabs belong to the chosen topic: hidden on the start screen and on the results page.
+  document.getElementById("nav").innerHTML = !S.topic || S.view === "adult" ? "" : t.map(([k,l]) =>
     `<button data-act="tab" data-v="${k}" class="${S.view===k?"on":""}">${l}</button>`).join("");
 }
 
@@ -182,26 +187,44 @@ function playHTML(){
     </div>`;
 }
 
+// Results are grouped by topic. These helpers give, for one topic, its games and its most missed questions.
+// Per game, on a fixed total (the questions of the game): how many were answered, and what share
+// of the total was right on the latest first attempt. Example: 5 answered, 1 wrong -> "5 su 10" and "40%".
+const scoreOf = k => {
+  const m = store.d.m[k], total = MODES[k].q.length;
+  if(!m || !m.q) return {answered:"-", right:"-"};
+  const vals = Object.values(m.q), ok = vals.filter(Boolean).length;
+  return {answered: vals.length + " su " + total, right: Math.round(100 * ok / total) + "%"};
+};
+const modesOf = tp => Object.entries(MODES).filter(([k, m]) => m.t === tp.id);
+const missedIn = tp => Object.entries(store.d.miss).filter(([key]) => (MODES[key.split(":")[0]] || {}).t === tp.id).sort((a, b) => b[1] - a[1]).slice(0, 10);
+
 function resultsHTML(){
   const d = store.d;
-  const rows = Object.entries(MODES).map(([k,m]) => {
-    const st = d.m[k] || {a:0,c:0};
-    const pct = st.a ? Math.round(100*st.c/st.a) : null;
-    return `<tr><td>${m.emoji} ${m.title}</td><td>${st.a}</td><td>${pct===null?"-":pct+"%"}</td></tr>`;
+  const rows = TOPICS.map(tp => {
+    return `<tr class="grp"><td colspan="3">${tp.title}</td></tr>` +
+      modesOf(tp).map(([k,m]) => {
+        const sc = scoreOf(k);
+        return `<tr><td>${m.emoji} ${m.title}</td><td>${sc.answered}</td><td>${sc.right}</td></tr>`;
+      }).join("");
   }).join("");
-  const missed = Object.entries(d.miss).sort((a,b)=>b[1]-a[1]).slice(0,10).map(([key,n]) => {
+  const missedItem = ([key,n]) => {
     const [k,i] = key.split(":"); const m = MODES[k], q = m && m.q[+i];
     if(!q) return "";
     const lead = q.p.startsWith("Quale") ? "" : esc(q.p) + " → ";
     return `<li>${m.emoji} ${lead}<b>${esc(q.a)}</b> <span class="muted">(sbagliata ${n} ${n===1?"volta":"volte"})</span><br><small>${esc(q.why)}</small></li>`;
+  };
+  const missed = TOPICS.map(tp => {
+    const list = missedIn(tp).map(missedItem).join("");
+    return list ? `<h5>${tp.title}</h5><ol>${list}</ol>` : "";
   }).join("");
   return `
     <div class="box">
       <h3 style="margin-top:0">📊 I tuoi risultati</h3>
-      <div class="stars" style="text-align:left">⭐ Stelle: <b>${d.stars}</b> · 🔍 Carte completate: <b>${Object.keys(d.done).length} su ${CARDS.length}</b></div>
+      <div class="stars" style="text-align:left">⭐ Stelle: <b>${d.stars}</b></div>
       <table style="margin-top:8px"><tr><th>Gioco</th><th>Risposte</th><th>Giuste</th></tr>${rows}</table>
       <h4>Da ripassare</h4>
-      <ol>${missed || "<li class='muted'>Nessun errore da ripassare, per ora! 🎉</li>"}</ol>
+      ${missed || "<p class='muted'>Nessun errore da ripassare, per ora! 🎉</p>"}
       <div class="btns" style="justify-content:flex-start;flex-wrap:wrap">
         <button class="btn" data-act="send">📤 Manda i risultati</button>
       </div>
@@ -217,6 +240,8 @@ function render(){
   renderTopics();
   renderNav();
   const el = document.getElementById("app");
+  document.getElementById("resBtn").className = S.view === "adult" ? "on" : "";
+  if(S.view === "adult"){ el.innerHTML = resultsHTML(); return; }
   if(!S.topic){ el.innerHTML = `<div class="start"><div class="big-emoji">🔍</div><p>Scegli un argomento qui sopra per cominciare.</p></div>`; return; }
   el.innerHTML = S.view==="learn" ? learnHTML() : S.view==="basi" ? basiHTML() : S.view==="play" ? playHTML() : resultsHTML();
 }
@@ -257,6 +282,8 @@ function pick(o){
   s.picked = o;
   const m = d.m[s.k] = d.m[s.k] || {a:0,c:0};
   m.a++;
+  // Per question: did the latest first attempt go right? (1 = yes, 0 = no). Basis of "x su 10" in the results.
+  if(c.tries === 0){ (m.q = m.q || {})[c.i] = ok ? 1 : 0; }
   if(ok){
     m.c++;
     if(c.tries === 0){ s.stars++; s.first++; d.stars++; }
@@ -272,19 +299,23 @@ function pick(o){
 
 function summaryText(){
   const d = store.d;
-  const lines = ["English Detective: risultati del " + new Date().toLocaleDateString("it-IT"), ""];
-  lines.push("⭐ Stelle: " + d.stars + " · 🔍 Carte completate: " + Object.keys(d.done).length + " su " + CARDS.length, "");
-  Object.entries(MODES).forEach(([k,m]) => {
-    const st = d.m[k] || {a:0,c:0};
-    const pct = st.a ? Math.round(100*st.c/st.a) + "%" : "-";
-    lines.push(m.emoji + " " + m.title + ": " + st.c + " giuste su " + st.a + " risposte (" + pct + ")");
+  const lines = ["English Detective: risultati del " + new Date().toLocaleDateString("it-IT"), "", "⭐ Stelle: " + d.stars];
+  TOPICS.forEach(tp => {
+    lines.push("", tp.title);
+    modesOf(tp).forEach(([k,m]) => {
+      const sc = scoreOf(k);
+      lines.push(m.emoji + " " + m.title + ": " + (sc.answered === "-" ? "-" : sc.answered + " risposte, " + sc.right + " giuste"));
+    });
   });
-  const missed = Object.entries(d.miss).sort((a,b)=>b[1]-a[1]).slice(0,10);
+  const parts = TOPICS.map(tp => [tp, missedIn(tp)]).filter(([tp, l]) => l.length);
   lines.push("", "Da ripassare:");
-  if(!missed.length) lines.push("- nessun errore");
-  missed.forEach(([key,n]) => {
-    const [k,i] = key.split(":"); const m = MODES[k], q = m && m.q[+i];
-    if(q) lines.push("- " + m.emoji + " " + (q.p.startsWith("Quale") ? "" : q.p + " → ") + q.a + " (sbagliata " + n + (n===1?" volta)":" volte)"));
+  if(!parts.length) lines.push("- nessun errore");
+  parts.forEach(([tp, list]) => {
+    lines.push(tp.title);
+    list.forEach(([key,n]) => {
+      const [k,i] = key.split(":"); const m = MODES[k], q = m && m.q[+i];
+      if(q) lines.push("- " + m.emoji + " " + (q.p.startsWith("Quale") ? "" : q.p + " → ") + q.a + " (sbagliata " + n + (n===1?" volta)":" volte)"));
+    });
   });
   return lines.join("\n");
 }
@@ -337,6 +368,7 @@ function copyResults(){
 document.addEventListener("change", e => {
   if(e.target.id !== "topicSel") return;
   S.topic = e.target.value || null; S.card = S.topic ? cardsIn()[0] : 0; S.sel = null; S.sess = null;
+  if(S.view === "adult") S.view = S.back || "learn";   // choosing a topic leaves the results page
   render();
 });
 
@@ -344,7 +376,8 @@ document.addEventListener("click", e => {
   const t = e.target.closest("[data-act]");
   if(!t) return;
   const a = t.dataset.act;
-  if(a==="tab"){ S.view = t.dataset.v; S.sel = null; S.askReset = false; S.sendText = null; }
+  if(a==="results"){ if(S.view === "adult") S.view = S.back || "learn"; else { S.back = S.view; S.view = "adult"; } S.sel = null; S.askReset = false; S.sendText = null; }
+  else if(a==="tab"){ S.view = t.dataset.v; S.sel = null; S.askReset = false; S.sendText = null; }
   else if(a==="part"){ tapPart(t.dataset.l, +t.dataset.i); }
   else if(a==="hint"){ S.hint[S.card] = true; }
   else if(a==="prev"){ const L = cardsIn(); S.card = L[L.indexOf(S.card)-1]; S.sel = null; }

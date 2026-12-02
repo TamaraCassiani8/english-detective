@@ -85,3 +85,12 @@
 
   .start{text-align:center;padding:36px 12px;opacity:.8}
   .start p{font-size:18px;margin:8px 0 0}
+  tr.grp td{background:#f3f6ff;font-size:13px;font-weight:600;color:#3b6fd8;padding-top:10px}
+  h5{margin:12px 0 2px;font-size:13px;font-weight:600;color:#3b6fd8}
+  .hbar{text-align:right;margin-bottom:2px}
+  #resBtn{border:2px solid var(--line);background:#fff;border-radius:10px;padding:5px 11px;font:inherit;font-size:13px;color:var(--ink);cursor:pointer}
+  #resBtn.on{background:var(--ink);border-color:var(--ink);color:#fff}
+  #topics.res{background:#f4f4f6;border-color:var(--ink)}
+  #topics.res .tlabel{color:var(--ink)}
+  .rbar{display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap}
+  .rbar button{border:2px solid var(--ink);background:#fff;color:var(--ink);border-radius:12px;padding:8px 14px;font:inherit;font-size:15px;cursor:pointer}
