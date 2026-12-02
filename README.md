@@ -11,3 +11,5 @@ A small static website to practise English, comparing Italian, Spanish and Engli
 To add a topic: create a new file in `js/topics/`, copy the shape of an existing one, and add its `<script>` line in `index.html`.
 
 Progress is saved only in the browser of the person using it.
+
+When publishing a change, bump the `?v=` number on the css and js links in `index.html`, so browsers do not keep serving old copies.
